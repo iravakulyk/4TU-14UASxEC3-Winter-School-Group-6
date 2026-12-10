@@ -1,0 +1,616 @@
+@prefix :       <http://www.semanticweb.org/iryna/ontologies/2026/11/firevac#> .
+@prefix fv:     <http://www.semanticweb.org/iryna/ontologies/2026/11/firevac#> .
+@prefix owl:    <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos:   <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix bot:    <https://w3id.org/bot#> .
+@prefix sosa:   <http://www.w3.org/ns/sosa/> .
+@prefix saref:  <https://saref.etsi.org/core/> .
+@prefix s4bldg: <https://saref.etsi.org/saref4bldg/> .
+@prefix brick:  <https://brickschema.org/schema/Brick#> .
+@prefix ifc:    <https://standards.buildingsmart.org/IFC/DEV/IFC4/ADD2_TC1/OWL#> .
+
+#################################################################
+#  Ontology header
+#################################################################
+
+<http://www.semanticweb.org/iryna/ontologies/2026/11/firevac>
+    a owl:Ontology ;
+    owl:versionIRI <http://www.semanticweb.org/iryna/ontologies/2026/11/firevac/2.0> ;
+    owl:versionInfo "2.0" ;
+    dcterms:title "FireVac – fire evacuation ontology"@en ;
+    dcterms:description """Ontology for smart fire evacuation in buildings. Zones and elements come from IFC
+(via BOT), devices follow the IFC pattern of one class plus a predefined type, device readings are
+SAREF-style states, and escape routes are computed at runtime (hopsToExit, nextHop) so that escape
+signs guide occupants around zones with fire or smoke.
+
+Alignment policy: owl:equivalentClass / owl:equivalentProperty only to BOT (and saref:hasState,
+sosa:madeBySensor, sosa:madeByActuator, sosa:resultTime, whose meaning is identical). SOSA/SAREF
+classes are superclasses (rdfs:subClassOf). IFC (ifcOWL), Brick and SAREF4BLDG terms are linked with
+skos:closeMatch / skos:exactMatch, which carry no OWL semantics, because ifcOWL distinguishes sensor
+kinds by PredefinedType values rather than classes and importing it would make reasoning heavy.
+Nothing is owl:imported; external terms are referenced only.
+
+FireBIM: map Fire_Compartment, Escape_Route and Exit_Door to the FireBIM Building Ontology
+(https://firebim.org/ontologies/fbo#) once its release is final; its term names are not fixed here."""@en ;
+    rdfs:comment "Version 2.0 replaces the 1.0 file: namespace unified to …/firevac#, WIndow renamed Window, owl:real replaced by xsd:decimal, sensor subclasses replaced by predefinedType + hasState."@en .
+
+#################################################################
+#  External terms (declared so OWL tools know their kind)
+#################################################################
+
+bot:Zone a owl:Class .  bot:Building a owl:Class .  bot:Storey a owl:Class .
+bot:Space a owl:Class . bot:Element a owl:Class .
+bot:containsZone a owl:ObjectProperty .  bot:adjacentZone a owl:ObjectProperty .
+bot:hasBuilding a owl:ObjectProperty .   bot:hasStorey a owl:ObjectProperty .
+bot:hasSpace a owl:ObjectProperty .      bot:hasElement a owl:ObjectProperty .
+bot:containsElement a owl:ObjectProperty . bot:hostsElement a owl:ObjectProperty .
+sosa:Sensor a owl:Class . sosa:Actuator a owl:Class . sosa:Observation a owl:Class . sosa:Actuation a owl:Class .
+sosa:madeBySensor a owl:ObjectProperty . sosa:madeByActuator a owl:ObjectProperty . sosa:hasResult a owl:ObjectProperty .
+sosa:resultTime a owl:DatatypeProperty . sosa:hasSimpleResult a owl:DatatypeProperty .
+saref:Device a owl:Class . saref:Sensor a owl:Class . saref:Actuator a owl:Class . saref:State a owl:Class .
+saref:hasState a owl:ObjectProperty .
+
+#################################################################
+#  Classes – spatial topology
+#################################################################
+
+fv:Zone a owl:Class ;
+    rdfs:label "Zone"@en ;
+    rdfs:comment "Any part of the world with a 3D extent where a person can be: building, floor, space, compartment, assembly area."@en ;
+    owl:equivalentClass bot:Zone ;
+    skos:closeMatch ifc:IfcSpatialElement .
+
+fv:Building a owl:Class ;
+    rdfs:label "Building"@en ;
+    rdfs:subClassOf fv:Zone ;
+    owl:equivalentClass bot:Building ;
+    skos:closeMatch ifc:IfcBuilding , brick:Building .
+
+fv:Floor a owl:Class ;
+    rdfs:label "Floor"@en ;
+    rdfs:subClassOf fv:Zone ;
+    owl:equivalentClass bot:Storey ;
+    skos:closeMatch ifc:IfcBuildingStorey , brick:Floor .
+
+fv:Space a owl:Class ;
+    rdfs:label "Space"@en ;
+    rdfs:subClassOf fv:Zone ;
+    owl:equivalentClass bot:Space ;
+    skos:closeMatch ifc:IfcSpace , s4bldg:BuildingSpace , brick:Space .
+
+fv:Room a owl:Class ;
+    rdfs:label "Room"@en ;
+    rdfs:comment "Space where people stay; an occupied room is where an escape route starts. IFC: IfcSpace (INTERNAL) classified as a room."@en ;
+    rdfs:subClassOf fv:Space ;
+    skos:closeMatch brick:Room .
+
+fv:Corridor a owl:Class ;
+    rdfs:label "Corridor"@en ;
+    rdfs:comment "Circulation space; typical intermediate zone of an escape route. IFC: IfcSpace classified as circulation."@en ;
+    rdfs:subClassOf fv:Space .
+
+fv:Stairwell a owl:Class ;
+    rdfs:label "Stairwell"@en ;
+    rdfs:comment "Space containing a stair (IfcStair). Stairwell zones on different floors are linked with connectedTo."@en ;
+    rdfs:subClassOf fv:Space .
+
+fv:Fire_Compartment a owl:Class ;
+    rdfs:label "Fire compartment"@en ;
+    rdfs:comment "Zone enclosed by fire-rated boundaries; groups spaces with containsZone."@en ;
+    rdfs:subClassOf fv:Zone ;
+    skos:closeMatch ifc:IfcSpatialZone .
+
+fv:Safe_Area a owl:Class ;
+    rdfs:label "Safe area"@en ;
+    rdfs:comment "Assembly point outside the building, or a protected area; end of every escape route (hopsToExit = 0)."@en ;
+    rdfs:subClassOf fv:Zone .
+
+#################################################################
+#  Classes – elements and devices
+#################################################################
+
+fv:Element a owl:Class ;
+    rdfs:label "Element"@en ;
+    owl:equivalentClass bot:Element ;
+    skos:closeMatch ifc:IfcElement ;
+    owl:disjointWith fv:Zone .
+
+fv:Door a owl:Class ;
+    rdfs:label "Door"@en ;
+    rdfs:subClassOf fv:Element ,
+        [ a owl:Restriction ; owl:onProperty fv:connectsZone ;
+          owl:maxQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass fv:Zone ] ;
+    skos:closeMatch ifc:IfcDoor , s4bldg:Door .
+
+fv:Exit_Door a owl:Class ;
+    rdfs:label "Exit door"@en ;
+    rdfs:comment "Door that opens onto a safe area. IFC: IfcDoor with Pset_DoorCommon.FireExit = TRUE."@en ;
+    owl:equivalentClass [ a owl:Class ;
+        owl:intersectionOf ( fv:Door
+            [ a owl:Restriction ; owl:onProperty fv:connectsZone ; owl:someValuesFrom fv:Safe_Area ] ) ] .
+
+fv:Window a owl:Class ;
+    rdfs:label "Window"@en ;
+    rdfs:subClassOf fv:Element ;
+    skos:closeMatch ifc:IfcWindow , s4bldg:Window .
+
+fv:Device a owl:Class ;
+    rdfs:label "Device"@en ;
+    rdfs:comment "Sensor, actuator or escape sign installed in a zone. Carries isInZone, isMountedOn and hasState."@en ;
+    rdfs:subClassOf fv:Element , saref:Device ;
+    skos:closeMatch ifc:IfcDistributionControlElement .
+
+fv:Sensor_Detector a owl:Class ;
+    rdfs:label "Sensor / detector"@en ;
+    rdfs:comment "Any sensor. Its kind is given by predefinedType (as IfcSensor.PredefinedType), its reading by hasState and, for numeric sensors, measuredValue."@en ;
+    rdfs:subClassOf fv:Device , sosa:Sensor , saref:Sensor ,
+        [ a owl:Restriction ; owl:onProperty fv:predefinedType ; owl:allValuesFrom fv:SensorType ] ;
+    skos:closeMatch ifc:IfcSensor .
+
+fv:Actuator a owl:Class ;
+    rdfs:label "Actuator"@en ;
+    rdfs:comment "Door closer / hold-open device or window motor. Receives Actuation commands."@en ;
+    rdfs:subClassOf fv:Device , sosa:Actuator , saref:Actuator ,
+        [ a owl:Restriction ; owl:onProperty fv:predefinedType ; owl:allValuesFrom fv:ActuatorType ] ;
+    skos:closeMatch ifc:IfcActuator .
+
+fv:Escape_Sign a owl:Class ;
+    rdfs:label "Escape sign"@en ;
+    rdfs:comment "Illuminated exit sign with one arrow, placed next to the door it guides through. IFC: IfcLightFixture, PredefinedType SECURITYLIGHTING."@en ;
+    rdfs:subClassOf fv:Device ,
+        [ a owl:Restriction ; owl:onProperty fv:hasState ; owl:allValuesFrom fv:SignState ] ;
+    skos:closeMatch ifc:IfcLightFixture .
+
+#################################################################
+#  Classes – states and enumerations
+#################################################################
+
+fv:State a owl:Class ;
+    rdfs:label "State"@en ;
+    rdfs:comment "Value of a device state. Values are named individuals grouped by kind, following SAREF where states are instances of saref:State."@en ;
+    rdfs:subClassOf saref:State .
+
+fv:SmokeState a owl:Class ;
+    rdfs:label "Smoke state"@en ;
+    rdfs:subClassOf fv:State ;
+    owl:equivalentClass [ a owl:Class ; owl:oneOf ( fv:SMOKE_DETECTED fv:NO_SMOKE ) ] .
+
+fv:HeatState a owl:Class ;
+    rdfs:label "Heat state"@en ;
+    rdfs:subClassOf fv:State ;
+    owl:equivalentClass [ a owl:Class ; owl:oneOf ( fv:NORMAL fv:HEAT_ALARM ) ] .
+
+fv:OccupancyState a owl:Class ;
+    rdfs:label "Occupancy state"@en ;
+    rdfs:subClassOf fv:State ;
+    owl:equivalentClass [ a owl:Class ; owl:oneOf ( fv:OCCUPIED fv:UNOCCUPIED ) ] .
+
+fv:OpenCloseState a owl:Class ;
+    rdfs:label "Open/close state"@en ;
+    rdfs:subClassOf fv:State ;
+    owl:equivalentClass [ a owl:Class ; owl:oneOf ( fv:OPEN fv:CLOSED ) ] ;
+    skos:closeMatch saref:OpenCloseState .
+
+fv:SignState a owl:Class ;
+    rdfs:label "Sign state"@en ;
+    rdfs:subClassOf fv:State ;
+    owl:equivalentClass [ a owl:Class ; owl:oneOf ( fv:OFF fv:GUIDE fv:BLOCKED ) ] .
+
+fv:SensorType a owl:Class ;
+    rdfs:label "Sensor type"@en ;
+    rdfs:comment "Enumeration mirroring IfcSensorTypeEnum (subset used by FireVac)."@en ;
+    owl:equivalentClass [ a owl:Class ; owl:oneOf ( fv:SMOKESENSOR fv:TEMPERATURESENSOR fv:MOVEMENTSENSOR fv:CONTACTSENSOR ) ] ;
+    skos:closeMatch ifc:IfcSensorTypeEnum .
+
+fv:ActuatorType a owl:Class ;
+    rdfs:label "Actuator type"@en ;
+    rdfs:comment "Enumeration mirroring IfcActuatorTypeEnum."@en ;
+    owl:equivalentClass [ a owl:Class ; owl:oneOf ( fv:ELECTRICACTUATOR fv:PNEUMATICACTUATOR fv:HANDOPERATEDACTUATOR ) ] ;
+    skos:closeMatch ifc:IfcActuatorTypeEnum .
+
+fv:Observation a owl:Class ;
+    rdfs:label "Observation"@en ;
+    rdfs:comment "Optional history of device states and values."@en ;
+    rdfs:subClassOf sosa:Observation .
+
+#################################################################
+#  Classes – fire and derived zone states
+#################################################################
+
+fv:Fire a owl:Class ;
+    rdfs:label "Fire"@en ;
+    rdfs:comment "Fire event, created by a rule when a temperature sensor reaches HEAT_ALARM."@en .
+
+fv:Hazard_Zone a owl:Class ;
+    rdfs:label "Hazard zone"@en ;
+    rdfs:comment "Zone with fire, heat or smoke; escape routes never enter it."@en ;
+    owl:equivalentClass [ a owl:Class ; owl:unionOf ( fv:Fire_Zone fv:Smoke_Zone fv:Heat_Zone ) ] ;
+    rdfs:subClassOf fv:Zone .
+
+fv:Fire_Zone a owl:Class ;
+    rdfs:label "Fire zone"@en ;
+    owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( fv:Zone
+        [ a owl:Restriction ; owl:onProperty [ owl:inverseOf fv:eruptsIn ] ; owl:someValuesFrom fv:Fire ] ) ] .
+
+fv:Smoke_Zone a owl:Class ;
+    rdfs:label "Smoke zone"@en ;
+    owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( fv:Zone
+        [ a owl:Restriction ; owl:onProperty fv:hasDevice ; owl:someValuesFrom
+            [ a owl:Restriction ; owl:onProperty fv:hasState ; owl:hasValue fv:SMOKE_DETECTED ] ] ) ] .
+
+fv:Heat_Zone a owl:Class ;
+    rdfs:label "Heat zone"@en ;
+    owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( fv:Zone
+        [ a owl:Restriction ; owl:onProperty fv:hasDevice ; owl:someValuesFrom
+            [ a owl:Restriction ; owl:onProperty fv:hasState ; owl:hasValue fv:HEAT_ALARM ] ] ) ] .
+
+fv:Occupied_Zone a owl:Class ;
+    rdfs:label "Occupied zone"@en ;
+    owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( fv:Zone
+        [ a owl:Restriction ; owl:onProperty fv:hasDevice ; owl:someValuesFrom
+            [ a owl:Restriction ; owl:onProperty fv:hasState ; owl:hasValue fv:OCCUPIED ] ] ) ] .
+
+fv:Safe_Zone a owl:Class ;
+    rdfs:label "Safe zone"@en ;
+    rdfs:comment "Zone that is not a hazard zone. Needs closed-world negation, so it is materialised by SPARQL (FILTER NOT EXISTS), not defined in OWL."@en ;
+    rdfs:subClassOf fv:Zone .
+
+#################################################################
+#  Classes – escape routing, signage, control
+#################################################################
+
+fv:Escape_Route a owl:Class ;
+    rdfs:label "Escape route"@en ;
+    rdfs:comment "Designed escape route from the fire plan; an ordered list of Route_Steps. IFC has no native entity; often an IfcZone grouping spaces."@en ;
+    skos:closeMatch ifc:IfcZone .
+
+fv:Route_Step a owl:Class ;
+    rdfs:label "Route step"@en ;
+    rdfs:comment "One step of an escape route: from a zone, via a door, to a zone."@en .
+
+fv:Actuation a owl:Class ;
+    rdfs:label "Actuation"@en ;
+    rdfs:comment "Command sent to an actuator, e.g. close a door or window, with the target state."@en ;
+    rdfs:subClassOf sosa:Actuation .
+
+#################################################################
+#  Object properties
+#################################################################
+
+fv:containsZone a owl:ObjectProperty , owl:TransitiveProperty ;
+    rdfs:label "contains zone"@en ;
+    rdfs:domain fv:Zone ; rdfs:range fv:Zone ;
+    owl:equivalentProperty bot:containsZone .
+
+fv:adjacentZone a owl:ObjectProperty , owl:SymmetricProperty ;
+    rdfs:label "adjacent zone"@en ;
+    rdfs:comment "Zones that share an interface (a wall). Not the same as walkable: see connectedTo."@en ;
+    rdfs:domain fv:Zone ; rdfs:range fv:Zone ;
+    owl:equivalentProperty bot:adjacentZone .
+
+fv:hasBuilding a owl:ObjectProperty ;
+    rdfs:label "has building"@en ;
+    rdfs:domain fv:Zone ; rdfs:range fv:Building ;
+    owl:equivalentProperty bot:hasBuilding .
+
+fv:hasStorey a owl:ObjectProperty ;
+    rdfs:label "has storey"@en ;
+    rdfs:domain fv:Building ; rdfs:range fv:Floor ;
+    owl:equivalentProperty bot:hasStorey .
+
+fv:hasSpace a owl:ObjectProperty ;
+    rdfs:label "has space"@en ;
+    rdfs:domain fv:Floor ; rdfs:range fv:Space ;
+    owl:equivalentProperty bot:hasSpace .
+
+fv:hasElement a owl:ObjectProperty ;
+    rdfs:label "has element"@en ;
+    rdfs:domain fv:Zone ; rdfs:range fv:Element ;
+    owl:equivalentProperty bot:hasElement .
+
+fv:hasDevice a owl:ObjectProperty ;
+    rdfs:label "has device"@en ;
+    rdfs:domain fv:Zone ; rdfs:range fv:Device ;
+    rdfs:subPropertyOf fv:hasElement , bot:containsElement .
+
+fv:isInZone a owl:ObjectProperty ;
+    rdfs:label "is in zone"@en ;
+    rdfs:comment "Location of a device (sensor, actuator, sign). Domain widened from Sensor_Detector to Device in 2.0."@en ;
+    rdfs:domain fv:Device ; rdfs:range fv:Zone ;
+    owl:inverseOf fv:hasDevice ;
+    skos:closeMatch brick:hasLocation .
+
+fv:connectsZone a owl:ObjectProperty ;
+    rdfs:label "connects zone"@en ;
+    rdfs:comment "A door connects the (at most two) zones on either side. IFC: the two IfcSpaces bounded by the door's opening (IfcRelSpaceBoundary)."@en ;
+    rdfs:domain fv:Door ; rdfs:range fv:Zone .
+
+fv:connectedTo a owl:ObjectProperty , owl:SymmetricProperty ;
+    rdfs:label "connected to"@en ;
+    rdfs:comment "Walkable connection between two zones: through a shared door, or asserted directly for open passages and stair flights. Derived from connectsZone in SPARQL (a property chain connectsZone⁻ ∘ connectsZone would also link every zone to itself)."@en ;
+    rdfs:domain fv:Zone ; rdfs:range fv:Zone ;
+    rdfs:subPropertyOf fv:adjacentZone .
+
+fv:safeConnectedTo a owl:ObjectProperty ;
+    rdfs:label "safe connected to"@en ;
+    rdfs:comment "Derived: a connectedTo step whose target is not a hazard zone (rule 5)."@en ;
+    rdfs:domain fv:Zone ; rdfs:range fv:Zone ;
+    rdfs:subPropertyOf fv:connectedTo .
+
+fv:nextHop a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "next hop"@en ;
+    rdfs:comment "Derived: the safe neighbour one hop closer to a safe area (rule 6). Following nextHop* gives the escape route."@en ;
+    rdfs:domain fv:Zone ; rdfs:range fv:Zone ;
+    rdfs:subPropertyOf fv:safeConnectedTo .
+
+fv:isMountedOn a owl:ObjectProperty ;
+    rdfs:label "is mounted on"@en ;
+    rdfs:comment "Device mounted on an element, e.g. a contact sensor or door closer on a door."@en ;
+    rdfs:domain fv:Device ; rdfs:range fv:Element ;
+    owl:inverseOf fv:hostsDevice .
+
+fv:hostsDevice a owl:ObjectProperty ;
+    rdfs:label "hosts device"@en ;
+    rdfs:domain fv:Element ; rdfs:range fv:Device ;
+    rdfs:subPropertyOf bot:hostsElement .
+
+fv:predefinedType a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "predefined type"@en ;
+    rdfs:comment "Kind of device, as the PredefinedType attribute of IfcSensor / IfcActuator."@en ;
+    rdfs:domain fv:Device ;
+    rdfs:range [ a owl:Class ; owl:unionOf ( fv:SensorType fv:ActuatorType ) ] .
+
+fv:hasState a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "has state"@en ;
+    rdfs:comment "Current state of a device. Equivalent to saref:hasState (SAREF does not allow sub-properties of it)."@en ;
+    rdfs:domain fv:Device ; rdfs:range fv:State ;
+    owl:equivalentProperty saref:hasState .
+
+fv:eruptsIn a owl:ObjectProperty ;
+    rdfs:label "erupts in"@en ;
+    rdfs:domain fv:Fire ; rdfs:range fv:Zone .
+
+fv:detectedBy a owl:ObjectProperty ;
+    rdfs:label "detected by"@en ;
+    rdfs:domain fv:Fire ; rdfs:range fv:Sensor_Detector .
+
+fv:throughZones a owl:ObjectProperty ;
+    rdfs:label "through zones"@en ;
+    rdfs:domain fv:Escape_Route ; rdfs:range fv:Zone .
+
+fv:startsIn a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "starts in"@en ;
+    rdfs:domain fv:Escape_Route ; rdfs:range fv:Zone ;
+    rdfs:subPropertyOf fv:throughZones .
+
+fv:endsAt a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "ends at"@en ;
+    rdfs:domain fv:Escape_Route ; rdfs:range fv:Exit_Door .
+
+fv:hasStep a owl:ObjectProperty ;
+    rdfs:label "has step"@en ;
+    rdfs:domain fv:Escape_Route ; rdfs:range fv:Route_Step .
+
+fv:fromZone a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "from zone"@en ;
+    rdfs:domain fv:Route_Step ; rdfs:range fv:Zone .
+
+fv:toZone a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "to zone"@en ;
+    rdfs:domain fv:Route_Step ; rdfs:range fv:Zone .
+
+fv:viaDoor a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "via door"@en ;
+    rdfs:domain fv:Route_Step ; rdfs:range fv:Door .
+
+fv:nextStep a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "next step"@en ;
+    rdfs:domain fv:Route_Step ; rdfs:range fv:Route_Step .
+
+fv:guidesThrough a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "guides through"@en ;
+    rdfs:comment "The door an escape sign's arrow points through."@en ;
+    rdfs:domain fv:Escape_Sign ; rdfs:range fv:Door .
+
+fv:indicatesRoute a owl:ObjectProperty ;
+    rdfs:label "indicates route"@en ;
+    rdfs:comment "Derived: the escape route a lit sign belongs to (rule 7)."@en ;
+    rdfs:domain fv:Escape_Sign ; rdfs:range fv:Escape_Route .
+
+fv:madeBySensor a owl:ObjectProperty ;
+    rdfs:label "made by sensor"@en ;
+    rdfs:domain fv:Observation ; rdfs:range fv:Sensor_Detector ;
+    owl:equivalentProperty sosa:madeBySensor .
+
+fv:hasResult a owl:ObjectProperty ;
+    rdfs:label "has result"@en ;
+    rdfs:domain fv:Observation ; rdfs:range fv:State ;
+    rdfs:subPropertyOf sosa:hasResult .
+
+fv:madeByActuator a owl:ObjectProperty ;
+    rdfs:label "made by actuator"@en ;
+    rdfs:domain fv:Actuation ; rdfs:range fv:Actuator ;
+    owl:equivalentProperty sosa:madeByActuator .
+
+fv:targetState a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "target state"@en ;
+    rdfs:domain fv:Actuation ; rdfs:range fv:State ;
+    rdfs:subPropertyOf sosa:hasResult .
+
+fv:triggeredBy a owl:ObjectProperty ;
+    rdfs:label "triggered by"@en ;
+    rdfs:comment "The hazard zone that caused the actuation."@en ;
+    rdfs:domain fv:Actuation ; rdfs:range fv:Zone .
+
+#################################################################
+#  Data properties
+#################################################################
+
+fv:ifcGuid a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:label "IFC GlobalId"@en ;
+    rdfs:comment "IfcRoot.GlobalId of the source IFC object."@en ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( fv:Zone fv:Element ) ] ;
+    rdfs:range xsd:string .
+
+fv:hopsToExit a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:label "hops to exit"@en ;
+    rdfs:comment "Derived: number of safe door steps to the nearest safe area (rule 6)."@en ;
+    rdfs:domain fv:Zone ; rdfs:range xsd:integer .
+
+fv:isProtected a owl:DatatypeProperty ;
+    rdfs:label "is protected"@en ;
+    rdfs:comment "Protected (fire-rated, pressurised) stairwell. IFC: Pset_SpaceFireSafetyRequirements."@en ;
+    rdfs:domain fv:Stairwell ; rdfs:range xsd:boolean .
+
+fv:isFireExit a owl:DatatypeProperty ;
+    rdfs:label "is fire exit"@en ;
+    rdfs:comment "IFC: Pset_DoorCommon.FireExit."@en ;
+    rdfs:domain fv:Door ; rdfs:range xsd:boolean .
+
+fv:fireRating a owl:DatatypeProperty ;
+    rdfs:label "fire rating"@en ;
+    rdfs:comment "IFC: Pset_DoorCommon.FireRating."@en ;
+    rdfs:domain fv:Door ; rdfs:range xsd:string .
+
+fv:observedAt a owl:DatatypeProperty ;
+    rdfs:label "observed at"@en ;
+    rdfs:domain fv:Device ; rdfs:range xsd:dateTime .
+
+fv:measuredValue a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:label "measured value"@en ;
+    rdfs:comment "Latest numeric reading, e.g. air temperature in °C. Replaces hasTemperatureValue (owl:real)."@en ;
+    rdfs:domain fv:Sensor_Detector ; rdfs:range xsd:decimal .
+
+fv:alarmThreshold a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:label "alarm threshold"@en ;
+    rdfs:comment "Value at or above which a numeric sensor reports an alarm state (e.g. 57 °C → HEAT_ALARM)."@en ;
+    rdfs:domain fv:Sensor_Detector ; rdfs:range xsd:decimal .
+
+fv:resultTime a owl:DatatypeProperty ;
+    rdfs:label "result time"@en ;
+    rdfs:domain fv:Observation ; rdfs:range xsd:dateTime ;
+    owl:equivalentProperty sosa:resultTime .
+
+fv:simpleResult a owl:DatatypeProperty ;
+    rdfs:label "simple result"@en ;
+    rdfs:domain fv:Observation ; rdfs:range xsd:decimal ;
+    rdfs:subPropertyOf sosa:hasSimpleResult .
+
+fv:detectedAt a owl:DatatypeProperty ;
+    rdfs:label "detected at"@en ;
+    rdfs:domain fv:Fire ; rdfs:range xsd:dateTime .
+
+fv:cause a owl:DatatypeProperty ;
+    rdfs:label "cause"@en ;
+    rdfs:comment "\"heat\" or \"smoke\"."@en ;
+    rdfs:domain fv:Fire ; rdfs:range xsd:string .
+
+fv:routeLength a owl:DatatypeProperty ;
+    rdfs:label "route length"@en ;
+    rdfs:comment "Length in metres."@en ;
+    rdfs:domain fv:Escape_Route ; rdfs:range xsd:decimal .
+
+fv:isSafe a owl:DatatypeProperty ;
+    rdfs:label "is safe"@en ;
+    rdfs:comment "Derived: no step of the route enters a hazard zone."@en ;
+    rdfs:domain fv:Escape_Route ; rdfs:range xsd:boolean .
+
+fv:stepIndex a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:label "step index"@en ;
+    rdfs:domain fv:Route_Step ; rdfs:range xsd:integer .
+
+fv:stepLength a owl:DatatypeProperty ;
+    rdfs:label "step length"@en ;
+    rdfs:domain fv:Route_Step ; rdfs:range xsd:decimal .
+
+fv:arrowDirection a owl:DatatypeProperty ;
+    rdfs:label "arrow direction"@en ;
+    rdfs:comment "Direction the sign's arrow shows, e.g. \"left\", \"right\", \"straight\", \"down\"."@en ;
+    rdfs:domain fv:Escape_Sign ; rdfs:range xsd:string .
+
+fv:issuedAt a owl:DatatypeProperty ;
+    rdfs:label "issued at"@en ;
+    rdfs:domain fv:Actuation ; rdfs:range xsd:dateTime .
+
+#################################################################
+#  Individuals – types and states
+#################################################################
+
+fv:SMOKESENSOR a owl:NamedIndividual , fv:SensorType ; rdfs:label "smoke sensor"@en ; skos:exactMatch ifc:SMOKESENSOR .
+fv:TEMPERATURESENSOR a owl:NamedIndividual , fv:SensorType ; rdfs:label "temperature sensor"@en ; skos:exactMatch ifc:TEMPERATURESENSOR .
+fv:MOVEMENTSENSOR a owl:NamedIndividual , fv:SensorType ; rdfs:label "movement (occupancy) sensor"@en ; skos:exactMatch ifc:MOVEMENTSENSOR .
+fv:CONTACTSENSOR a owl:NamedIndividual , fv:SensorType ; rdfs:label "contact sensor (door / window closed)"@en ; skos:exactMatch ifc:CONTACTSENSOR .
+
+fv:ELECTRICACTUATOR a owl:NamedIndividual , fv:ActuatorType ; rdfs:label "electric actuator"@en ; skos:exactMatch ifc:ELECTRICACTUATOR .
+fv:PNEUMATICACTUATOR a owl:NamedIndividual , fv:ActuatorType ; rdfs:label "pneumatic actuator"@en ; skos:exactMatch ifc:PNEUMATICACTUATOR .
+fv:HANDOPERATEDACTUATOR a owl:NamedIndividual , fv:ActuatorType ; rdfs:label "hand-operated actuator"@en ; skos:exactMatch ifc:HANDOPERATEDACTUATOR .
+
+fv:SMOKE_DETECTED a owl:NamedIndividual , fv:SmokeState ; rdfs:label "smoke detected"@en .
+fv:NO_SMOKE a owl:NamedIndividual , fv:SmokeState ; rdfs:label "no smoke"@en .
+fv:NORMAL a owl:NamedIndividual , fv:HeatState ; rdfs:label "normal temperature"@en .
+fv:HEAT_ALARM a owl:NamedIndividual , fv:HeatState ; rdfs:label "heat alarm"@en ;
+    rdfs:comment "Set by rule 1 when measuredValue ≥ alarmThreshold."@en .
+fv:OCCUPIED a owl:NamedIndividual , fv:OccupancyState ; rdfs:label "occupied"@en .
+fv:UNOCCUPIED a owl:NamedIndividual , fv:OccupancyState ; rdfs:label "unoccupied"@en .
+fv:OPEN a owl:NamedIndividual , fv:OpenCloseState ; rdfs:label "open"@en ; skos:closeMatch saref:OpenState .
+fv:CLOSED a owl:NamedIndividual , fv:OpenCloseState ; rdfs:label "closed"@en ; skos:closeMatch saref:CloseState .
+fv:OFF a owl:NamedIndividual , fv:SignState ; rdfs:label "off"@en ; skos:closeMatch saref:OffState .
+fv:GUIDE a owl:NamedIndividual , fv:SignState ; rdfs:label "guide (lit, arrow on)"@en .
+fv:BLOCKED a owl:NamedIndividual , fv:SignState ; rdfs:label "blocked (do not enter)"@en .
+
+[] a owl:AllDifferent ;
+   owl:distinctMembers ( fv:SMOKESENSOR fv:TEMPERATURESENSOR fv:MOVEMENTSENSOR fv:CONTACTSENSOR
+                         fv:ELECTRICACTUATOR fv:PNEUMATICACTUATOR fv:HANDOPERATEDACTUATOR
+                         fv:SMOKE_DETECTED fv:NO_SMOKE fv:NORMAL fv:HEAT_ALARM fv:OCCUPIED fv:UNOCCUPIED
+                         fv:OPEN fv:CLOSED fv:OFF fv:GUIDE fv:BLOCKED ) .
+
+#################################################################
+#  Deprecated 1.0 terms (kept so existing data still classifies)
+#################################################################
+
+fv:WIndow a owl:Class ; owl:deprecated true ;
+    rdfs:comment "Typo in 1.0; use fv:Window."@en ;
+    owl:equivalentClass fv:Window .
+
+fv:Smoke_Detector a owl:Class ; owl:deprecated true ;
+    rdfs:comment "Use Sensor_Detector with predefinedType SMOKESENSOR."@en ;
+    owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( fv:Sensor_Detector
+        [ a owl:Restriction ; owl:onProperty fv:predefinedType ; owl:hasValue fv:SMOKESENSOR ] ) ] .
+
+fv:Temperature_Sensor a owl:Class ; owl:deprecated true ;
+    rdfs:comment "Use Sensor_Detector with predefinedType TEMPERATURESENSOR."@en ;
+    owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( fv:Sensor_Detector
+        [ a owl:Restriction ; owl:onProperty fv:predefinedType ; owl:hasValue fv:TEMPERATURESENSOR ] ) ] .
+
+fv:Occupancy_Sensor a owl:Class ; owl:deprecated true ;
+    rdfs:comment "Use Sensor_Detector with predefinedType MOVEMENTSENSOR."@en ;
+    owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( fv:Sensor_Detector
+        [ a owl:Restriction ; owl:onProperty fv:predefinedType ; owl:hasValue fv:MOVEMENTSENSOR ] ) ] .
+
+fv:Door_Status a owl:Class ; owl:deprecated true ;
+    rdfs:comment "Use Sensor_Detector with predefinedType CONTACTSENSOR mounted on a Door."@en ;
+    owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( fv:Sensor_Detector
+        [ a owl:Restriction ; owl:onProperty fv:predefinedType ; owl:hasValue fv:CONTACTSENSOR ]
+        [ a owl:Restriction ; owl:onProperty fv:isMountedOn ; owl:someValuesFrom fv:Door ] ) ] .
+
+fv:WIndow_Status a owl:Class ; owl:deprecated true ;
+    rdfs:comment "Use Sensor_Detector with predefinedType CONTACTSENSOR mounted on a Window."@en ;
+    owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( fv:Sensor_Detector
+        [ a owl:Restriction ; owl:onProperty fv:predefinedType ; owl:hasValue fv:CONTACTSENSOR ]
+        [ a owl:Restriction ; owl:onProperty fv:isMountedOn ; owl:someValuesFrom fv:Window ] ) ] .
+
+fv:hasDetectedSmoke a owl:DatatypeProperty ; owl:deprecated true ;
+    rdfs:comment "Use hasState SMOKE_DETECTED / NO_SMOKE."@en ;
+    rdfs:domain fv:Sensor_Detector ; rdfs:range xsd:boolean .
+
+fv:hasMotionValue a owl:DatatypeProperty ; owl:deprecated true ;
+    rdfs:comment "Use hasState OCCUPIED / UNOCCUPIED."@en ;
+    rdfs:domain fv:Sensor_Detector ; rdfs:range xsd:boolean .
+
+fv:hasTemperatureValue a owl:DatatypeProperty ; owl:deprecated true ;
+    rdfs:comment "Use measuredValue (xsd:decimal)."@en ;
+    rdfs:domain fv:Sensor_Detector ; rdfs:range xsd:decimal .
